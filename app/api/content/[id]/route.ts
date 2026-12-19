@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sanitizeContentType } from "@/lib/content";
 import { verifyPassword } from "@/lib/password";
-import { blobKey, isAvailable, readMeta, writeMeta } from "@/lib/shares";
+import { blobKey, claimKey, isAvailable, readMeta, writeMeta } from "@/lib/shares";
 import { getStorage } from "@/lib/storage";
+import type { ShareMeta } from "@/lib/types";
 
 export const runtime = "nodejs";
 
@@ -29,11 +30,28 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     }
   }
 
-  // Count the download before streaming.
-  const updated = { ...meta, downloads: meta.downloads + 1 };
-  await writeMeta(updated);
-
   const storage = getStorage();
+
+  // Claim a download slot before streaming. For capped shares, each slot is a
+  // create-only object, so concurrent requests can never exceed the limit.
+  let updated: ShareMeta;
+  if (meta.maxDownloads !== null) {
+    let claimedSlot = -1;
+    for (let slot = 0; slot < meta.maxDownloads; slot++) {
+      const claimed = await storage.putIfAbsent(claimKey(meta.id, slot), new Uint8Array([1]));
+      if (claimed) {
+        claimedSlot = slot;
+        break;
+      }
+    }
+    if (claimedSlot === -1) {
+      return NextResponse.json({ error: "This link has reached its download limit." }, { status: 410 });
+    }
+    updated = { ...meta, downloads: Math.max(meta.downloads, claimedSlot + 1) };
+  } else {
+    updated = { ...meta, downloads: meta.downloads + 1 };
+  }
+  await writeMeta(updated);
   let index = 0;
   const stream = new ReadableStream<Uint8Array>({
     async pull(controller) {

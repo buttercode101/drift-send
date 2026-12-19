@@ -16,6 +16,10 @@ export function blobKey(id: string, index: number): string {
   return `blobs/${id}/${index}`;
 }
 
+export function claimKey(id: string, slot: number): string {
+  return `claims/${id}/${slot}`;
+}
+
 export async function readMeta(id: string): Promise<ShareMeta | null> {
   if (!/^[A-Za-z0-9]{1,32}$/.test(id)) return null;
   const raw = await getStorage().get(metaKey(id));
@@ -65,9 +69,8 @@ export function toPublicMeta(meta: ShareMeta): PublicShareMeta {
 
 export async function deleteShare(meta: ShareMeta): Promise<void> {
   const storage = getStorage();
-  const prefix = `blobs/${meta.id}/`;
-  const objects = await storage.list(prefix);
-  await Promise.all(objects.map((o) => storage.delete(o.key)));
+  const [blobs, claims] = await Promise.all([storage.list(`blobs/${meta.id}/`), storage.list(`claims/${meta.id}/`)]);
+  await Promise.all([...blobs, ...claims].map((o) => storage.delete(o.key)));
   await storage.delete(metaKey(meta.id));
 }
 

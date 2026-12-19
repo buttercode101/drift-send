@@ -6,6 +6,8 @@ A fast, private, self-hostable file and text sharing app — built as an even be
 
 ![Next.js](https://img.shields.io/badge/Next.js-15-black) ![Storage](https://img.shields.io/badge/Storage-Cloudflare%20R2-orange) ![License](https://img.shields.io/badge/license-MIT-blue)
 
+![Drift home screen](docs/screenshot.png)
+
 ## Features
 
 | | Drift | Typical file-share site |
@@ -13,8 +15,8 @@ A fast, private, self-hostable file and text sharing app — built as an even be
 | **End-to-end encryption** | Optional AES-256-GCM in the browser; key lives in the URL fragment (`#k=…`) and is never sent to the server | — |
 | **Password protection** | Per-share password (scrypt-hashed) | — |
 | **Expiring links** | 1 hour / 24 hours / 7 days / 30 days / never, auto-deleted by cron | Basic or none |
-| **Download limits** | 1–1000 downloads, enforced server-side | — |
-| **Large files** | Chunked 4 MB uploads with 3-way concurrency + live progress; streams straight to Cloudflare R2 | Single POST |
+| **Download limits** | 1–1000 downloads, enforced with atomic slot claims (no race can exceed the cap) | — |
+| **Large files** | Chunked 4 MB uploads with 3-way concurrency, live progress, cancel + cleanup; streams straight to Cloudflare R2 | Single POST |
 | **Text sharing** | Plain or encrypted text with instant in-browser decrypt | Basic |
 | **Dark / light theme** | System-aware with instant toggle | — |
 | **Privacy** | No ads, no trackers, no analytics, no account; share pages `noindex` | Analytics beacons |
@@ -26,10 +28,10 @@ A fast, private, self-hostable file and text sharing app — built as an even be
 - **Storage abstraction** (`lib/storage.ts`):
   - **Cloudflare R2** via S3 API in production (`R2_*` env vars)
   - Local filesystem in `.data/` for development (no config needed)
-- **Shares** are small JSON metadata objects under `meta/<id>.json`, content chunks under `blobs/<id>/<index>`.
-- **Upload flow**: `POST /api/upload/init` → `PUT /api/upload/chunk?token=…&index=…` × N → `POST /api/upload/complete`.
+- **Shares** are small JSON metadata objects under `meta/<id>.json`, content chunks under `blobs/<id>/<index>`, and download claims under `claims/<id>/<slot>`.
+- **Upload flow**: `POST /api/upload/init` → `PUT /api/upload/chunk?token=…&index=…` × N → `POST /api/upload/complete`. Cancelled uploads call `POST /api/upload/cancel` to remove partial chunks immediately.
 - **Text flow**: `POST /api/share` (single request).
-- **Download flow**: `POST /api/content/<id>` with optional `{ password }` — streams chunks, enforces expiry + download count, sets `Content-Disposition: attachment` and safe content types.
+- **Download flow**: `POST /api/content/<id>` with optional `{ password }` — streams chunks, enforces expiry + download count, sets `Content-Disposition: attachment` and safe content types. For capped shares, a slot is claimed with a create-only object (`If-None-Match: *` on R2, `O_EXCL` on disk), so concurrent requests cannot exceed the limit.
 - **Client encryption**: each 4 MB chunk is encrypted independently (`IV(12) || ciphertext+tag`), so downloads are decrypted chunk-by-chunk in the browser. The raw 256-bit key is base64url-encoded in the link fragment only.
 - **Cleanup**: `/api/cron/cleanup` (Vercel Cron, protected by `CRON_SECRET`) deletes expired/exhausted shares and abandoned uploads.
 
@@ -99,6 +101,7 @@ Add your domain in Vercel → Settings → Domains. If DNS is on Cloudflare, cre
 | `POST` | `/api/upload/init` | Start a file upload (`size`, `filename`, `contentType`, optional `encrypted`, `password`, `expiry`, `maxDownloads`) |
 | `PUT` | `/api/upload/chunk?token=…&index=…` | Upload one raw chunk (exact expected length) |
 | `POST` | `/api/upload/complete` | Finalize upload (`uploadToken`) → returns public metadata |
+| `POST` | `/api/upload/cancel` | Cancel a pending upload (`uploadToken`) and remove partial chunks |
 | `GET` | `/api/share/<id>` | Public share metadata |
 | `POST` | `/api/content/<id>` | Fetch content (optional `{ password }`); enforces expiry & download limit |
 | `GET` | `/api/health` | Health check + active storage driver |

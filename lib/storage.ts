@@ -11,6 +11,8 @@ import {
 
 export interface StorageDriver {
   put(key: string, data: Uint8Array): Promise<void>;
+  /** Atomically writes the object only if it does not already exist. */
+  putIfAbsent(key: string, data: Uint8Array): Promise<boolean>;
   get(key: string): Promise<Uint8Array | null>;
   head(key: string): Promise<{ size: number } | null>;
   delete(key: string): Promise<void>;
@@ -43,6 +45,18 @@ class LocalStorageDriver implements StorageDriver {
     await fs.writeFile(file, data);
   }
 
+  async putIfAbsent(key: string, data: Uint8Array): Promise<boolean> {
+    const file = this.resolve(key);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    try {
+      await fs.writeFile(file, data, { flag: "wx" });
+      return true;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
+      throw err;
+    }
+  }
+
   async get(key: string): Promise<Uint8Array | null> {
     try {
       const buf = await fs.readFile(this.resolve(key));
@@ -64,10 +78,22 @@ class LocalStorageDriver implements StorageDriver {
   }
 
   async delete(key: string): Promise<void> {
+    const file = this.resolve(key);
     try {
-      await fs.unlink(this.resolve(key));
+      await fs.unlink(file);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+      return;
+    }
+    // Prune empty directories so local cleanup leaves no empty tree behind.
+    let dir = path.dirname(file);
+    while (dir.startsWith(this.root + path.sep)) {
+      try {
+        await fs.rmdir(dir);
+      } catch {
+        break;
+      }
+      dir = path.dirname(dir);
     }
   }
 
@@ -125,6 +151,26 @@ class R2StorageDriver implements StorageDriver {
         ContentLength: data.byteLength,
       }),
     );
+  }
+
+  async putIfAbsent(key: string, data: Uint8Array): Promise<boolean> {
+    assertSafeKey(key);
+    try {
+      await this.client.send(
+        new PutObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+          Body: data,
+          ContentLength: data.byteLength,
+          IfNoneMatch: "*",
+        }),
+      );
+      return true;
+    } catch (err) {
+      const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+      if (e?.name === "PreconditionFailed" || e?.$metadata?.httpStatusCode === 412) return false;
+      throw err;
+    }
   }
 
   async get(key: string): Promise<Uint8Array | null> {
