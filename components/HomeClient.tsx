@@ -13,21 +13,27 @@ import {
 import {
   AlertCircle,
   Check,
-  ChevronDown,
+  Clock,
   Copy,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
   File as FileIcon,
   FileText,
+  Globe,
+  HardDrive,
   KeyRound,
   Loader2,
   Lock,
+  Send,
   ShieldCheck,
+  Timer,
   UploadCloud,
   X,
 } from "lucide-react";
-import { SiteHeader } from "@/components/SiteHeader";
+import { Brand } from "@/components/Logo";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { useToast } from "@/components/ToastProvider";
 import { bytesToBase64, encryptBytes, generateEncryptionKey } from "@/lib/crypto";
 import { formatBytes, formatUtc } from "@/lib/format";
@@ -46,24 +52,6 @@ const DOWNLOAD_CHOICES = [
   { value: "5", label: "5 downloads" },
   { value: "10", label: "10 downloads" },
   { value: "25", label: "25 downloads" },
-];
-
-const HOW_STEPS = [
-  {
-    num: "01",
-    title: "Encrypt in the browser",
-    body: "With encryption on, 4 MB chunks are sealed with AES-256-GCM before they leave this tab. The 256-bit key is appended to the link as a URL fragment and is never sent to the server.",
-  },
-  {
-    num: "02",
-    title: "Store once, briefly",
-    body: "Ciphertext — or plain bytes when encryption is off — goes straight to a private Cloudflare R2 bucket. Password checks are hashed with scrypt and enforced server-side on every request.",
-  },
-  {
-    num: "03",
-    title: "Stop, then delete",
-    body: "Each link enforces its expiry time and download cap. A daily cron job removes expired shares and abandoned uploads, including every stored object and claim.",
-  },
 ];
 
 interface UploadResult {
@@ -98,28 +86,11 @@ function isAbortError(err: unknown): boolean {
   return typeof err === "object" && err !== null && (err as { name?: string }).name === "AbortError";
 }
 
-function fileExtension(name: string): string {
-  const parts = name.split(".");
-  if (parts.length < 2) return "FILE";
-  const ext = parts.pop() || "";
-  return ext.length > 4 ? ext.slice(0, 4).toUpperCase() : ext.toUpperCase() || "FILE";
-}
-
-function downloadLabel(max: number | null): string {
-  if (max === null) return "Unlimited";
-  return max === 1 ? "1 download" : `${max} downloads`;
-}
-
-function protectionLabel(encrypted: boolean, password: boolean): string {
-  const parts: string[] = [];
-  if (encrypted) parts.push("End-to-end encrypted");
-  if (password) parts.push("Password");
-  return parts.length ? parts.join(" + ") : "Link only";
-}
-
 export default function HomeClient({ maxFileSize, maxTextSize }: { maxFileSize: number; maxTextSize: number }) {
   const { toast } = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
+  const fileTabRef = useRef<HTMLButtonElement>(null);
+  const textTabRef = useRef<HTMLButtonElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const uploadTokenRef = useRef<string | null>(null);
   const dragDepth = useRef(0);
@@ -164,7 +135,7 @@ export default function HomeClient({ maxFileSize, maxTextSize }: { maxFileSize: 
     e.preventDefault();
     const next = mode === "file" ? "text" : "file";
     switchMode(next);
-    requestAnimationFrame(() => document.getElementById(`tab-${next}`)?.focus());
+    (next === "file" ? fileTabRef : textTabRef).current?.focus();
   }
 
   function pickFile(f: File | null) {
@@ -316,7 +287,6 @@ export default function HomeClient({ maxFileSize, maxTextSize }: { maxFileSize: 
 
       const base = `${window.location.origin}/s/${meta.id}`;
       const url = keyString ? `${base}#k=${keyString}` : base;
-
       setResult({
         id: meta.id,
         url,
@@ -331,9 +301,9 @@ export default function HomeClient({ maxFileSize, maxTextSize }: { maxFileSize: 
       setFile(null);
       setPassword("");
       setPasswordEnabled(false);
-      setEncrypt(false);
       setPasswordVisible(false);
-      toast("Link ready", "success");
+      setEncrypt(false);
+      toast("Upload complete — link ready", "success");
     } catch (err) {
       if (isAbortError(err)) {
         const token = uploadTokenRef.current;
@@ -363,7 +333,7 @@ export default function HomeClient({ maxFileSize, maxTextSize }: { maxFileSize: 
     e.preventDefault();
     if (busy) return;
     if (!text) {
-      setError("Write or paste some text first.");
+      setError("Write some text to share first.");
       return;
     }
     if (textTooLarge) {
@@ -406,12 +376,11 @@ export default function HomeClient({ maxFileSize, maxTextSize }: { maxFileSize: 
           encrypted: encrypt,
         }),
       });
-      if (!res.ok) throw new Error(await readError(res, "Could not create the link."));
+      if (!res.ok) throw new Error(await readError(res, "Could not create text share."));
       const meta = (await res.json()) as { id: string; expiresAt: number | null };
 
       const base = `${window.location.origin}/s/${meta.id}`;
       const url = keyString ? `${base}#k=${keyString}` : base;
-
       setResult({
         id: meta.id,
         url,
@@ -426,11 +395,11 @@ export default function HomeClient({ maxFileSize, maxTextSize }: { maxFileSize: 
       setText("");
       setPassword("");
       setPasswordEnabled(false);
-      setEncrypt(false);
       setPasswordVisible(false);
-      toast("Link ready", "success");
+      setEncrypt(false);
+      toast("Text share created — link ready", "success");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create the link.");
+      setError(err instanceof Error ? err.message : "Could not share text.");
     } finally {
       setBusy(false);
     }
@@ -454,369 +423,239 @@ export default function HomeClient({ maxFileSize, maxTextSize }: { maxFileSize: 
       }
       ta.remove();
       if (!ok) {
-        toast("Could not copy — select the link and copy it manually", "error");
+        toast("Could not copy — select the link manually", "error");
         return;
       }
     }
     setCopied(true);
-    toast("Link copied", "success");
+    toast("Link copied to clipboard", "success");
     if (copyTimer.current) clearTimeout(copyTimer.current);
     copyTimer.current = setTimeout(() => setCopied(false), 2000);
   }
 
-  function resetResult() {
-    setResult(null);
-    setError(null);
-    setCopied(false);
-  }
-
   const pct = progress && progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0;
-  const fileDisabled = busy;
 
   return (
     <div className="page">
-      <SiteHeader />
+      <div className="topbar-wrap">
+        <header className="topbar">
+          <Brand />
+          <span className="topbar-spacer" />
+          <ThemeToggle />
+        </header>
+      </div>
 
-      <main id="main" className="main">
-        <div className="container">
-          <div className="hero-grid">
-            <section className="hero-copy" aria-labelledby="hero-title">
-              <h1 id="hero-title" className="hero-title">
-                Send it.
-                <br />
-                <em>Forget it.</em>
-              </h1>
-              <p className="hero-lede">
-                Share a file or a note with optional end-to-end encryption, a password, and an expiry date. No
-                account, no tracking, no permanent copy.
-              </p>
+      <main id="main" className="home">
+        <section className="hero">
+          <span className="eyebrow">
+            <span className="eyebrow-dot" />
+            Private by default · No account needed
+          </span>
+          <h1>
+            Send anything.
+            <br />
+            <span className="gradient-text">In seconds.</span>
+          </h1>
+          <p>
+            Share files and text with optional end-to-end encryption, automatic expiry, and download limits. Your data
+            stays yours — no tracking, no sign-up.
+          </p>
+        </section>
 
-              <dl className="spec-list">
-                <div className="spec-row">
-                  <dt>Encryption</dt>
-                  <dd>Optional AES-256-GCM, applied in this browser</dd>
+        <section className="panel" aria-label="Create a share link">
+          {result ? (
+            <div className="result">
+              <div className="result-head">
+                <div className="result-check">
+                  <Check />
                 </div>
-                <div className="spec-row">
-                  <dt>Storage</dt>
-                  <dd>Private Cloudflare R2 bucket, deleted on expiry</dd>
-                </div>
-                <div className="spec-row">
-                  <dt>Limits</dt>
-                  <dd>
-                    {formatBytes(maxFileSize)} per file · {formatBytes(maxTextSize)} of text
-                  </dd>
-                </div>
-              </dl>
-            </section>
-
-            <section className="transfer-card" aria-label="Create a share link">
-              {result ? (
-                <div className="result">
-                  <div className="result-kicker">
-                    <span className="status-dot" aria-hidden="true" />
-                    Link ready
+                <div>
+                  <div className="result-title">{result.type === "file" ? "File ready to share" : "Text ready to share"}</div>
+                  <div className="result-sub">
+                    {result.filename} · {formatBytes(result.size)}
                   </div>
-                  <h2 className="result-name">{result.type === "text" ? "Shared text" : result.filename}</h2>
+                </div>
+              </div>
 
-                  <div className="link-row">
-                    <input
-                      className="link-input"
-                      readOnly
-                      value={result.url}
-                      aria-label="Share link"
-                      onFocus={(e) => e.target.select()}
-                    />
-                    <button className="btn btn-primary" type="button" onClick={() => copyLink(result.url)}>
-                      {copied ? <Check size={16} strokeWidth={2.4} /> : <Copy size={16} strokeWidth={2} />}
-                      {copied ? "Copied" : "Copy link"}
-                    </button>
-                  </div>
+              <div className="link-box">
+                <input
+                  className="link-input"
+                  readOnly
+                  value={result.url}
+                  aria-label="Share link"
+                  onFocus={(e) => e.target.select()}
+                />
+                <button className="btn btn-primary btn-sm" type="button" onClick={() => copyLink(result.url)}>
+                  {copied ? <Check /> : <Copy />}
+                  {copied ? "Copied" : "Copy"}
+                </button>
+              </div>
 
-                  {result.encrypted && (
-                    <div className="callout">
-                      <ShieldCheck size={17} strokeWidth={2} />
-                      <div>
-                        <strong>Decryption key is in the link.</strong>
-                        <span>
-                          The part after <code>#</code> never touches the server. Without the full link, this share
-                          cannot be read — not even by us.
+              <div className="result-meta">
+                <span className="pill">
+                  <Clock /> {result.expiresAt === null ? "Never expires" : `Expires ${formatUtc(result.expiresAt)}`}
+                </span>
+                {result.maxDownloads !== null && (
+                  <span className="pill">
+                    <Download /> {result.maxDownloads === 1 ? "1 download" : `${result.maxDownloads} downloads`}
+                  </span>
+                )}
+                {result.encrypted && (
+                  <span className="pill success">
+                    <Lock /> End-to-end encrypted
+                  </span>
+                )}
+                {result.passwordProtected && (
+                  <span className="pill accent">
+                    <KeyRound /> Password protected
+                  </span>
+                )}
+              </div>
+
+              {result.encrypted && (
+                <div className="alert alert-info">
+                  <ShieldCheck />
+                  <span>
+                    The decryption key lives only in the link fragment (after <code>#</code>). It never reaches our
+                    servers — anyone without the full link cannot read this share.
+                  </span>
+                </div>
+              )}
+
+              <div className="result-actions">
+                <a className="btn btn-secondary btn-sm" href={result.url} target="_blank" rel="noreferrer">
+                  <ExternalLink /> Open link
+                </a>
+                <button
+                  className="btn btn-ghost btn-sm"
+                  type="button"
+                  onClick={() => {
+                    setResult(null);
+                    setError(null);
+                    setCopied(false);
+                  }}
+                >
+                  Send another
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="segmented" role="tablist" aria-label="Share type" onKeyDown={onTabKeyDown}>
+                <button
+                  ref={fileTabRef}
+                  id="tab-file"
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === "file"}
+                  aria-controls="panel-file"
+                  tabIndex={mode === "file" ? 0 : -1}
+                  className={mode === "file" ? "active" : ""}
+                  disabled={busy}
+                  onClick={() => switchMode("file")}
+                >
+                  <FileIcon /> File
+                </button>
+                <button
+                  ref={textTabRef}
+                  id="tab-text"
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === "text"}
+                  aria-controls="panel-text"
+                  tabIndex={mode === "text" ? 0 : -1}
+                  className={mode === "text" ? "active" : ""}
+                  disabled={busy}
+                  onClick={() => switchMode("text")}
+                >
+                  <FileText /> Text
+                </button>
+              </div>
+
+              {mode === "file" ? (
+                <div id="panel-file" role="tabpanel" aria-labelledby="tab-file">
+                <form onSubmit={handleFileSubmit} noValidate>
+                  <input
+                    ref={inputRef}
+                    id="file-input"
+                    className="visually-hidden-input"
+                    type="file"
+                    onChange={onFileChange}
+                    disabled={busy}
+                  />
+
+                  <div
+                    className={`file-input-area ${dragging ? "dragging" : ""}`}
+                    onDragEnter={onDragEnter}
+                    onDragOver={onDragOver}
+                    onDragLeave={onDragLeave}
+                    onDrop={onDrop}
+                  >
+                    {file ? (
+                      <div className="file-chip">
+                        <span className="file-chip-icon">
+                          <FileIcon />
                         </span>
-                      </div>
-                    </div>
-                  )}
-
-                  <dl className="facts">
-                    <div>
-                      <dt>Expires</dt>
-                      <dd>{result.expiresAt === null ? "Never" : formatUtc(result.expiresAt)}</dd>
-                    </div>
-                    <div>
-                      <dt>Download limit</dt>
-                      <dd>{downloadLabel(result.maxDownloads)}</dd>
-                    </div>
-                    <div>
-                      <dt>Protection</dt>
-                      <dd>{protectionLabel(result.encrypted, result.passwordProtected)}</dd>
-                    </div>
-                  </dl>
-
-                  <div className="result-actions">
-                    <a className="btn btn-secondary" href={result.url} target="_blank" rel="noreferrer">
-                      <ExternalLink size={16} strokeWidth={2} />
-                      Open link
-                    </a>
-                    <button className="btn btn-quiet" type="button" onClick={resetResult}>
-                      Send another
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <div className="tabs" role="tablist" aria-label="Share type" onKeyDown={onTabKeyDown}>
-                    <button
-                      id="tab-file"
-                      className={`tab ${mode === "file" ? "active" : ""}`}
-                      type="button"
-                      role="tab"
-                      aria-selected={mode === "file"}
-                      aria-controls="panel-file"
-                      tabIndex={mode === "file" ? 0 : -1}
-                      disabled={busy}
-                      onClick={() => switchMode("file")}
-                    >
-                      <FileIcon size={15} strokeWidth={2} />
-                      File
-                    </button>
-                    <button
-                      id="tab-text"
-                      className={`tab ${mode === "text" ? "active" : ""}`}
-                      type="button"
-                      role="tab"
-                      aria-selected={mode === "text"}
-                      aria-controls="panel-text"
-                      tabIndex={mode === "text" ? 0 : -1}
-                      disabled={busy}
-                      onClick={() => switchMode("text")}
-                    >
-                      <FileText size={15} strokeWidth={2} />
-                      Text
-                    </button>
-                  </div>
-
-                  <form onSubmit={mode === "file" ? handleFileSubmit : handleTextSubmit} noValidate>
-                    {mode === "file" ? (
-                      <div id="panel-file" role="tabpanel" aria-labelledby="tab-file">
-                        <input
-                          ref={inputRef}
-                          id="file-input"
-                          className="visually-hidden-input"
-                          type="file"
-                          onChange={onFileChange}
-                          disabled={fileDisabled}
-                        />
-
-                        <div
-                          className={`file-input-area ${dragging ? "dragging" : ""}`}
-                          onDragEnter={onDragEnter}
-                          onDragOver={onDragOver}
-                          onDragLeave={onDragLeave}
-                          onDrop={onDrop}
+                        <span className="file-chip-body">
+                          <span className="file-chip-name">{file.name}</span>
+                          <span className="file-chip-meta">
+                            {formatBytes(file.size)}
+                            {file.type ? ` · ${file.type}` : ""}
+                          </span>
+                        </span>
+                        <button
+                          className="btn btn-ghost btn-sm file-replace"
+                          type="button"
+                          disabled={busy}
+                          onClick={() => inputRef.current?.click()}
                         >
-                          {file ? (
-                            <div className="file-row">
-                              <span className="file-tile" aria-hidden="true">
-                                {fileExtension(file.name)}
-                              </span>
-                              <span className="file-info">
-                                <span className="file-name">{file.name}</span>
-                                <span className="file-meta">
-                                  {formatBytes(file.size)}
-                                  {file.type ? ` · ${file.type}` : ""}
-                                </span>
-                              </span>
-                              <button
-                                className="btn btn-quiet btn-sm"
-                                type="button"
-                                disabled={busy}
-                                onClick={() => inputRef.current?.click()}
-                              >
-                                Replace
-                              </button>
-                              <button
-                                className="icon-btn"
-                                type="button"
-                                aria-label="Remove file"
-                                disabled={busy}
-                                onClick={() => {
-                                  setFile(null);
-                                  setError(null);
-                                }}
-                              >
-                                <X size={16} strokeWidth={2} />
-                              </button>
-                            </div>
-                          ) : (
-                            <label htmlFor="file-input" className="dropzone">
-                              <span className="dropzone-icon" aria-hidden="true">
-                                <UploadCloud size={20} strokeWidth={1.9} />
-                              </span>
-                              <span className="dropzone-title">
-                                Drop a file here, or <span className="dropzone-browse">browse</span>
-                              </span>
-                              <span className="dropzone-hint">
-                                Up to {formatBytes(maxFileSize)} · any file type
-                              </span>
-                            </label>
-                          )}
-                        </div>
-                      </div>
-                    ) : (
-                      <div id="panel-text" role="tabpanel" aria-labelledby="tab-text">
-                        <label htmlFor="text-input" className="visually-hidden-label">
-                          Text to share
-                        </label>
-                        <textarea
-                          id="text-input"
-                          className={`textarea ${textTooLarge ? "invalid" : ""}`}
-                          placeholder="Paste or write the text you want to share…"
-                          value={text}
-                          onChange={(e) => {
-                            setText(e.target.value);
+                          Replace
+                        </button>
+                        <button
+                          className="icon-btn"
+                          type="button"
+                          aria-label="Remove file"
+                          disabled={busy}
+                          onClick={() => {
+                            setFile(null);
                             setError(null);
                           }}
-                          disabled={busy}
-                          aria-invalid={textTooLarge}
-                          aria-describedby="text-size"
-                        />
-                        <div className="field-foot" id="text-size">
-                          <span>Plain text, code, logs, or notes</span>
-                          <span className={textTooLarge ? "char-count over" : "char-count"}>
-                            {textTooLarge
-                              ? `${textBytes.toLocaleString()} / ${maxTextSize.toLocaleString()} bytes`
-                              : `${text.length.toLocaleString()} chars · ${formatBytes(textBytes)} / ${formatBytes(maxTextSize)}`}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                  <div className="options-grid">
-                    <div className="field">
-                      <label htmlFor="expiry" className="field-label">
-                        Link expires
-                      </label>
-                      <div className="select-wrap">
-                        <select
-                          id="expiry"
-                          className="select"
-                          value={expiry}
-                          onChange={(e) => setExpiry(e.target.value)}
-                          disabled={busy}
                         >
-                          {EXPIRY_CHOICES.map((o) => (
-                            <option key={o.value} value={o.value}>
-                              {o.label}
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown size={15} strokeWidth={2} aria-hidden="true" />
-                      </div>
-                    </div>
-                    <div className="field">
-                      <label htmlFor="downloads" className="field-label">
-                        Download limit
-                      </label>
-                      <div className="select-wrap">
-                        <select
-                          id="downloads"
-                          className="select"
-                          value={maxDownloads}
-                          onChange={(e) => setMaxDownloads(e.target.value)}
-                          disabled={busy}
-                        >
-                          {DOWNLOAD_CHOICES.map((o) => (
-                            <option key={o.value} value={o.value}>
-                              {o.label}
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown size={15} strokeWidth={2} aria-hidden="true" />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="toggle-stack">
-                    <label className={`toggle-row ${passwordEnabled ? "on" : ""}`}>
-                      <input
-                        type="checkbox"
-                        checked={passwordEnabled}
-                        onChange={(e) => setPasswordEnabled(e.target.checked)}
-                        disabled={busy}
-                      />
-                      <span className="toggle-copy">
-                        <span className="toggle-title">
-                          <KeyRound size={15} strokeWidth={2} aria-hidden="true" />
-                          Password protect
-                        </span>
-                        <span className="toggle-desc">Visitors must enter a password before they can open the link.</span>
-                      </span>
-                      <span className="switch" aria-hidden="true" />
-                    </label>
-
-                    <label className={`toggle-row ${encrypt ? "on" : ""}`}>
-                      <input
-                        type="checkbox"
-                        checked={encrypt}
-                        onChange={(e) => setEncrypt(e.target.checked)}
-                        disabled={busy}
-                      />
-                      <span className="toggle-copy">
-                        <span className="toggle-title">
-                          <Lock size={15} strokeWidth={2} aria-hidden="true" />
-                          End-to-end encrypt
-                        </span>
-                        <span className="toggle-desc">
-                          Encrypted here with AES-256-GCM. The key stays in the link fragment and is never uploaded.
-                        </span>
-                      </span>
-                      <span className="switch" aria-hidden="true" />
-                    </label>
-                  </div>
-
-                  {passwordEnabled && (
-                    <div className="field password-field">
-                      <label htmlFor="share-password" className="field-label">
-                        Password
-                      </label>
-                      <div className="password-wrap">
-                        <input
-                          id="share-password"
-                          className="input"
-                          type={passwordVisible ? "text" : "password"}
-                          autoComplete="new-password"
-                          placeholder="At least 4 characters"
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          disabled={busy}
-                          aria-describedby="share-password-hint"
-                        />
-                        <button
-                          type="button"
-                          className="input-affix"
-                          aria-label={passwordVisible ? "Hide password" : "Show password"}
-                          onClick={() => setPasswordVisible((v) => !v)}
-                        >
-                          {passwordVisible ? <EyeOff size={16} strokeWidth={2} /> : <Eye size={16} strokeWidth={2} />}
+                          <X />
                         </button>
                       </div>
-                      <p className="field-hint" id="share-password-hint">
-                        At least 4 characters. Visitors need it before they can open the link.
-                      </p>
-                    </div>
-                  )}
+                    ) : (
+                      <label htmlFor="file-input" className="dropzone">
+                        <span className="dropzone-icon">
+                          <UploadCloud />
+                        </span>
+                        <span className="dropzone-title">Drop a file here, or click to browse</span>
+                        <span className="dropzone-hint">
+                          Up to {formatBytes(maxFileSize)} · chunked upload · any file type
+                        </span>
+                      </label>
+                    )}
+                  </div>
 
-                  {busy && mode === "file" && (
+                  <OptionsBlock
+                    expiry={expiry}
+                    setExpiry={setExpiry}
+                    maxDownloads={maxDownloads}
+                    setMaxDownloads={setMaxDownloads}
+                    passwordEnabled={passwordEnabled}
+                    setPasswordEnabled={setPasswordEnabled}
+                    password={password}
+                    setPassword={setPassword}
+                    passwordVisible={passwordVisible}
+                    setPasswordVisible={setPasswordVisible}
+                    encrypt={encrypt}
+                    setEncrypt={setEncrypt}
+                    busy={busy}
+                  />
+
+                  {progress && (
                     <div
-                      className="progress"
+                      className="progress-wrap"
                       role="progressbar"
                       aria-label="Upload progress"
                       aria-valuemin={0}
@@ -825,13 +664,13 @@ export default function HomeClient({ maxFileSize, maxTextSize }: { maxFileSize: 
                     >
                       <div className="progress-head">
                         <span>
-                          {!progress || progress.total === 0
+                          {progress.total === 0
                             ? "Starting upload…"
                             : progress.done >= progress.total
                               ? "Finalizing link…"
-                              : `Uploading chunk ${progress.done + 1} of ${progress.total}`}
+                              : `Uploading ${progress.done + 1} of ${progress.total} chunks`}
                         </span>
-                        <span className="progress-head-right">
+                        <span className="progress-right">
                           <span>{pct}%</span>
                           <button type="button" className="text-btn" onClick={cancelUpload}>
                             Cancel
@@ -846,78 +685,261 @@ export default function HomeClient({ maxFileSize, maxTextSize }: { maxFileSize: 
 
                   {error && (
                     <div className="alert alert-error" role="alert">
-                      <AlertCircle size={16} strokeWidth={2} />
+                      <AlertCircle />
                       <span>{error}</span>
                     </div>
                   )}
 
-                  <div className="form-submit">
-                    <button
-                      className="btn btn-primary btn-block"
-                      type="submit"
-                      disabled={busy || (mode === "file" ? !file : !text || textTooLarge)}
-                    >
-                      {busy ? (
-                        <Loader2 className="spinner" size={17} strokeWidth={2.2} />
-                      ) : encrypt ? (
-                        <Lock size={16} strokeWidth={2.1} />
-                      ) : mode === "file" ? (
-                        <UploadCloud size={17} strokeWidth={2} />
-                      ) : (
-                        <FileText size={16} strokeWidth={2} />
-                      )}
-                      {busy
-                        ? mode === "file"
-                          ? "Uploading…"
-                          : "Creating link…"
-                        : mode === "file"
-                          ? encrypt
-                            ? "Encrypt & upload"
-                            : "Upload & create link"
-                          : encrypt
-                            ? "Encrypt & create link"
-                            : "Create text link"}
+                  <div className="submit-row">
+                    <button className="btn btn-primary" type="submit" disabled={busy || !file}>
+                      {busy ? <Loader2 className="spinner" /> : <Send />}
+                      {busy ? "Uploading…" : encrypt ? "Encrypt & send" : "Send file"}
                     </button>
-                    <p className="form-note">
-                      {encrypt
-                        ? "Encrypted before upload. Keep the complete link to keep access."
-                        : "No account, no email. The link is the only thing you need to keep."}
-                    </p>
+                    <span className="submit-note">No account. Link ready instantly.</span>
                   </div>
-                  </form>
-                </>
-              )}
-            </section>
-          </div>
+                </form>
+                </div>
+              ) : (
+                <div id="panel-text" role="tabpanel" aria-labelledby="tab-text">
+                <form onSubmit={handleTextSubmit} noValidate>
+                  <label htmlFor="share-text" className="visually-hidden-label">
+                    Text to share
+                  </label>
+                  <textarea
+                    id="share-text"
+                    className={`textarea ${textTooLarge ? "invalid" : ""}`}
+                    placeholder="Paste or type the text you want to share…"
+                    value={text}
+                    onChange={(e) => {
+                      setText(e.target.value);
+                      setError(null);
+                    }}
+                    disabled={busy}
+                    aria-invalid={textTooLarge}
+                    aria-describedby="text-foot"
+                  />
+                  <div className="textarea-foot" id="text-foot">
+                    <span>Plain text, code, logs, notes — anything</span>
+                    <span className={textTooLarge ? "over" : ""}>
+                      {textTooLarge
+                        ? `${textBytes.toLocaleString()} / ${maxTextSize.toLocaleString()} bytes`
+                        : `${text.length.toLocaleString()} characters`}
+                    </span>
+                  </div>
 
-          <section className="how" id="how" aria-labelledby="how-title">
-            <div className="how-head">
-              <h2 id="how-title" className="section-kicker">
-                How it works
-              </h2>
-              <span className="how-note">Password gate and encryption are independent; use either or both.</span>
+                  <OptionsBlock
+                    expiry={expiry}
+                    setExpiry={setExpiry}
+                    maxDownloads={maxDownloads}
+                    setMaxDownloads={setMaxDownloads}
+                    passwordEnabled={passwordEnabled}
+                    setPasswordEnabled={setPasswordEnabled}
+                    password={password}
+                    setPassword={setPassword}
+                    passwordVisible={passwordVisible}
+                    setPasswordVisible={setPasswordVisible}
+                    encrypt={encrypt}
+                    setEncrypt={setEncrypt}
+                    busy={busy}
+                  />
+
+                  {error && (
+                    <div className="alert alert-error" role="alert">
+                      <AlertCircle />
+                      <span>{error}</span>
+                    </div>
+                  )}
+
+                  <div className="submit-row">
+                    <button className="btn btn-primary" type="submit" disabled={busy || !text.trim() || textTooLarge}>
+                      {busy ? <Loader2 className="spinner" /> : <Send />}
+                      {busy ? "Creating…" : encrypt ? "Encrypt & send" : "Send text"}
+                    </button>
+                    <span className="submit-note">No account. Link ready instantly.</span>
+                  </div>
+                </form>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+
+        <section className="features" aria-label="Features">
+          <div className="feature">
+            <div className="feature-icon">
+              <ShieldCheck />
             </div>
-            <ol className="steps">
-              {HOW_STEPS.map((step) => (
-                <li className="step" key={step.num}>
-                  <span className="step-num">{step.num}</span>
-                  <h3>{step.title}</h3>
-                  <p>{step.body}</p>
-                </li>
-              ))}
-            </ol>
-          </section>
-        </div>
+            <h2>End-to-end encrypted</h2>
+            <p>Optional AES-256-GCM in your browser. The key never reaches the server.</p>
+          </div>
+          <div className="feature">
+            <div className="feature-icon">
+              <Timer />
+            </div>
+            <h2>Expiring links</h2>
+            <p>Set a lifetime from one hour to thirty days, plus an optional download cap.</p>
+          </div>
+          <div className="feature">
+            <div className="feature-icon">
+              <HardDrive />
+            </div>
+            <h2>Big files, small chunks</h2>
+            <p>Uploads stream in 4 MB chunks straight to Cloudflare R2 with live progress and cancel.</p>
+          </div>
+          <div className="feature">
+            <div className="feature-icon">
+              <Globe />
+            </div>
+            <h2>Yours to self-host</h2>
+            <p>One-command deploy to Vercel with Cloudflare R2 storage. Open source.</p>
+          </div>
+        </section>
       </main>
 
-      <footer className="site-footer">
-        <div className="container footer-inner">
-          <span>Drift — open-source, self-hostable file transfer.</span>
-          <a href="https://github.com/buttercode101/drift-send" target="_blank" rel="noreferrer">
-            GitHub
-          </a>
-        </div>
+      <footer className="footer">
+        Built with Next.js · Stored on Cloudflare R2 · Encrypted in your browser
       </footer>
     </div>
+  );
+}
+
+interface OptionsBlockProps {
+  expiry: string;
+  setExpiry: (v: string) => void;
+  maxDownloads: string;
+  setMaxDownloads: (v: string) => void;
+  passwordEnabled: boolean;
+  setPasswordEnabled: (v: boolean) => void;
+  password: string;
+  setPassword: (v: string) => void;
+  passwordVisible: boolean;
+  setPasswordVisible: (v: boolean) => void;
+  encrypt: boolean;
+  setEncrypt: (v: boolean) => void;
+  busy: boolean;
+}
+
+function OptionsBlock(props: OptionsBlockProps) {
+  const {
+    expiry,
+    setExpiry,
+    maxDownloads,
+    setMaxDownloads,
+    passwordEnabled,
+    setPasswordEnabled,
+    password,
+    setPassword,
+    passwordVisible,
+    setPasswordVisible,
+    encrypt,
+    setEncrypt,
+    busy,
+  } = props;
+
+  return (
+    <>
+      <div className="options">
+        <div>
+          <label className="field-label" htmlFor="expiry">
+            Expires
+          </label>
+          <select
+            id="expiry"
+            className="select"
+            value={expiry}
+            onChange={(e) => setExpiry(e.target.value)}
+            disabled={busy}
+          >
+            {EXPIRY_CHOICES.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="field-label" htmlFor="downloads">
+            Download limit
+          </label>
+          <select
+            id="downloads"
+            className="select"
+            value={maxDownloads}
+            onChange={(e) => setMaxDownloads(e.target.value)}
+            disabled={busy}
+          >
+            {DOWNLOAD_CHOICES.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <div className="field-label">Retention</div>
+          <div className="input input-static">Auto-deleted after expiry</div>
+        </div>
+      </div>
+
+      <div className="toggles">
+        <label className={`switch-card ${passwordEnabled ? "on" : ""}`}>
+          <input
+            type="checkbox"
+            checked={passwordEnabled}
+            onChange={(e) => setPasswordEnabled(e.target.checked)}
+            disabled={busy}
+          />
+          <span className="switch" aria-hidden="true" />
+          <span>
+            <span className="switch-title">
+              <KeyRound /> Password protect
+            </span>
+            <span className="switch-desc">Visitors must enter a password to open this link.</span>
+          </span>
+        </label>
+        <label className={`switch-card ${encrypt ? "on" : ""}`}>
+          <input type="checkbox" checked={encrypt} onChange={(e) => setEncrypt(e.target.checked)} disabled={busy} />
+          <span className="switch" aria-hidden="true" />
+          <span>
+            <span className="switch-title">
+              <Lock /> End-to-end encrypt
+            </span>
+            <span className="switch-desc">Encrypted in your browser. Key stays in the link fragment, never sent.</span>
+          </span>
+        </label>
+      </div>
+
+      {passwordEnabled && (
+        <div className="password-row">
+          <label className="field-label" htmlFor="share-password">
+            Password
+          </label>
+          <div className="password-wrap">
+            <input
+              id="share-password"
+              className="input"
+              type={passwordVisible ? "text" : "password"}
+              autoComplete="new-password"
+              placeholder="At least 4 characters"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              disabled={busy}
+              aria-describedby="share-password-hint"
+            />
+            <button
+              type="button"
+              className="input-affix"
+              aria-label={passwordVisible ? "Hide password" : "Show password"}
+              onClick={() => setPasswordVisible(!passwordVisible)}
+            >
+              {passwordVisible ? <EyeOff /> : <Eye />}
+            </button>
+          </div>
+          <p className="field-hint" id="share-password-hint">
+            At least 4 characters. Visitors need it before they can open the link.
+          </p>
+        </div>
+      )}
+    </>
   );
 }

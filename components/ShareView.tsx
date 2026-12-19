@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   AlertCircle,
   Check,
+  Clock,
   Copy,
   Download,
   Eye,
@@ -15,26 +16,22 @@ import {
   KeyRound,
   Loader2,
   Lock,
+  RefreshCw,
   ShieldAlert,
   TimerOff,
   Unlock,
 } from "lucide-react";
-import { SiteHeader } from "@/components/SiteHeader";
+import { Brand } from "@/components/Logo";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { useToast } from "@/components/ToastProvider";
 import { decryptBytes, getKeyStringFromHash, importEncryptionKey } from "@/lib/crypto";
-import { formatBytes, formatExpiry, formatUtc } from "@/lib/format";
+import { formatBytes, formatExpiry } from "@/lib/format";
 import type { PublicShareMeta } from "@/lib/types";
 
 function toArrayBuffer(view: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(view.byteLength);
   copy.set(view);
   return copy.buffer;
-}
-
-function fileKind(name: string): string {
-  const parts = name.split(".");
-  if (parts.length < 2) return "FILE";
-  return (parts.pop() || "FILE").slice(0, 4).toUpperCase();
 }
 
 export default function ShareView({ initial }: { initial: PublicShareMeta }) {
@@ -53,11 +50,6 @@ export default function ShareView({ initial }: { initial: PublicShareMeta }) {
   const [textCopied, setTextCopied] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoStarted = useRef(false);
-
-  const isText = meta.type === "text";
-  const missingKey = meta.encrypted && keyChecked && !keyString;
-  const remaining = meta.maxDownloads !== null ? Math.max(0, meta.maxDownloads - meta.downloads) : null;
-  const exhaustedNow = meta.maxDownloads !== null && remaining === 0;
 
   useEffect(() => {
     setKeyString(getKeyStringFromHash(window.location.hash));
@@ -160,7 +152,7 @@ export default function ShareView({ initial }: { initial: PublicShareMeta }) {
     void runLoad("", true);
   }, [meta, runLoad, keyChecked, keyString, unavailableAtStart]);
 
-  async function handleUnlock(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     await runLoad(password);
   }
@@ -169,7 +161,7 @@ export default function ShareView({ initial }: { initial: PublicShareMeta }) {
     try {
       await navigator.clipboard.writeText(value);
       setTextCopied(true);
-      toast("Text copied", "success");
+      toast("Text copied to clipboard", "success");
       if (copyTimer.current) clearTimeout(copyTimer.current);
       copyTimer.current = setTimeout(() => setTextCopied(false), 2000);
     } catch {
@@ -190,256 +182,240 @@ export default function ShareView({ initial }: { initial: PublicShareMeta }) {
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 
+  const missingKey = meta.encrypted && keyChecked && !keyString;
+  const isText = meta.type === "text";
+  const remaining = meta.maxDownloads !== null ? Math.max(0, meta.maxDownloads - meta.downloads) : null;
+  const exhaustedNow = meta.maxDownloads !== null && remaining === 0;
+
   return (
     <div className="page">
-      <SiteHeader />
+      <div className="topbar-wrap">
+        <header className="topbar">
+          <Brand />
+          <span className="topbar-spacer" />
+          <ThemeToggle />
+        </header>
+      </div>
 
-      <main id="main" className="share-main">
-        <div className="container">
-          <div className="share-inner">
-            {unavailableAtStart ? (
-              <section className="share-card" aria-labelledby="share-title">
-                <div className="state-block">
-                  <span className="state-icon" aria-hidden="true">
-                    <TimerOff size={22} strokeWidth={1.9} />
-                  </span>
-                  <h1 id="share-title">Link unavailable</h1>
-                  <p>This share has expired or reached its download limit. Ask the sender for a fresh link.</p>
-                  <Link className="btn btn-primary" href="/">
-                    Create a new link
-                  </Link>
+      <main id="main" className="share-wrap">
+        {unavailableAtStart ? (
+          <section className="share-card">
+            <div className="state-center">
+              <div className="dropzone-icon">
+                <TimerOff />
+              </div>
+              <h1>This link is no longer available</h1>
+              <p>It may have expired or reached its download limit. Ask the sender to create a new share.</p>
+              <Link className="btn btn-primary btn-sm" href="/">
+                <FileIcon /> Send a file
+              </Link>
+            </div>
+          </section>
+        ) : (
+          <section className="share-card">
+            <div className="share-head">
+              <div className="share-icon">{isText ? <FileText /> : <FileIcon />}</div>
+              <div style={{ minWidth: 0 }}>
+                <h1 className="share-name">{isText ? "Shared text" : meta.filename}</h1>
+                <div className="share-type">
+                  {isText ? `${formatBytes(meta.size)} of text` : formatBytes(meta.size)} ·{" "}
+                  {meta.encrypted ? "End-to-end encrypted" : "Stored securely"}
                 </div>
-              </section>
-            ) : (
-              <article className="share-card" aria-labelledby="share-title">
-                <div className="share-topline">
-                  <span className="file-kind">
-                    {isText ? "TEXT" : `FILE · ${fileKind(meta.filename)}`}
-                  </span>
-                  {meta.encrypted && (
-                    <span className="tag tag-accent">
-                      <Lock size={12} strokeWidth={2.2} />
-                      Encrypted
-                    </span>
-                  )}
-                  {meta.hasPassword && (
-                    <span className="tag">
-                      <KeyRound size={12} strokeWidth={2.2} />
-                      Password
-                    </span>
-                  )}
+              </div>
+            </div>
+
+            <div className="result-meta" style={{ marginTop: 0 }}>
+              {meta.encrypted && (
+                <span className="pill success">
+                  <Lock /> End-to-end encrypted
+                </span>
+              )}
+              {meta.hasPassword && (
+                <span className="pill accent">
+                  <KeyRound /> Password protected
+                </span>
+              )}
+              <span className="pill">
+                <Clock /> Expires {formatExpiry(meta.expiresAt)}
+              </span>
+            </div>
+
+            <div className="share-meta">
+              <div className="meta-box">
+                <div className="meta-label">Size</div>
+                <div className="meta-value">{formatBytes(meta.size)}</div>
+              </div>
+              <div className="meta-box">
+                <div className="meta-label">{isText ? "Views left" : "Downloads left"}</div>
+                <div className="meta-value">
+                  {remaining === null ? "Unlimited" : `${remaining} of ${meta.maxDownloads}`}
                 </div>
+              </div>
+              <div className="meta-box">
+                <div className="meta-label">Share ID</div>
+                <div className="meta-value" style={{ fontFamily: "var(--font-mono)", fontSize: 12.5 }}>
+                  {meta.id}
+                </div>
+              </div>
+            </div>
 
-                <h1 id="share-title" className="share-title">
-                  {isText ? "Shared note" : meta.filename}
-                </h1>
-                <p className="share-sub">
-                  {isText ? `${formatBytes(meta.size)} of text` : formatBytes(meta.size)} · shared{" "}
-                  {formatUtc(meta.createdAt)}
-                </p>
+            <div className="share-body">
+              {missingKey && (
+                <div className="alert alert-error share-alert-first" role="alert">
+                  <ShieldAlert />
+                  <span>
+                    This share is end-to-end encrypted, but the decryption key is missing from the URL. Make sure you
+                    copied the full link, including the part after <code>#</code>. Without it, the content cannot be
+                    recovered.
+                  </span>
+                </div>
+              )}
 
-                <dl className="facts facts-3">
-                  <div>
-                    <dt>Size</dt>
-                    <dd>{formatBytes(meta.size)}</dd>
-                  </div>
-                  <div>
-                    <dt>Expires</dt>
-                    <dd>{formatExpiry(meta.expiresAt)}</dd>
-                  </div>
-                  <div>
-                    <dt>{isText ? "Views left" : "Downloads left"}</dt>
-                    <dd>{remaining === null ? "Unlimited" : remaining}</dd>
-                  </div>
-                </dl>
-
-                <div className="share-body">
-                  {missingKey ? (
-                    <div className="state-block state-block-inline">
-                      <span className="state-icon" aria-hidden="true">
-                        <ShieldAlert size={22} strokeWidth={1.9} />
-                      </span>
-                      <h2>Decryption key missing</h2>
-                      <p>
-                        This link is end-to-end encrypted, but the key is not in the URL. Open the complete link —
-                        including the part after <code>#</code>. Without it, the content cannot be recovered.
-                      </p>
+              {!missingKey && meta.hasPassword && !unlocked && (
+                <form onSubmit={handleSubmit} className="unlock-form">
+                  <label className="field-label" htmlFor="unlock-password">
+                    Password required
+                  </label>
+                  <div className="unlock-row">
+                    <div className="password-wrap">
+                      <input
+                        id="unlock-password"
+                        className="input"
+                        type={passwordVisible ? "text" : "password"}
+                        autoComplete="current-password"
+                        placeholder="Enter password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        disabled={loading}
+                      />
+                      <button
+                        type="button"
+                        className="input-affix"
+                        aria-label={passwordVisible ? "Hide password" : "Show password"}
+                        onClick={() => setPasswordVisible(!passwordVisible)}
+                      >
+                        {passwordVisible ? <EyeOff /> : <Eye />}
+                      </button>
                     </div>
-                  ) : (
+                    <button
+                      className="btn btn-primary btn-sm unlock-btn"
+                      type="submit"
+                      disabled={loading || !password}
+                    >
+                      {loading ? <Loader2 className="spinner" /> : <Unlock />}
+                      {isText ? "Unlock" : "Unlock & download"}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {error && (
+                <div className="alert alert-error share-alert-first" role="alert">
+                  <AlertCircle />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              {!missingKey && isText && (
+                <>
+                  {loading && contentText === null && (
+                    <div className="state-center share-loading">
+                      <Loader2 className="spinner share-spinner" />
+                      <p>Decrypting text…</p>
+                    </div>
+                  )}
+
+                  {contentText !== null && (
                     <>
-                      {meta.hasPassword && !unlocked && (
-                        <form className="unlock-form" onSubmit={handleUnlock}>
-                          <label className="field-label" htmlFor="unlock-password">
-                            Password required
-                          </label>
-                          <div className="unlock-row">
-                            <div className="password-wrap">
-                              <input
-                                id="unlock-password"
-                                className="input"
-                                type={passwordVisible ? "text" : "password"}
-                                autoComplete="current-password"
-                                placeholder="Enter password"
-                                value={password}
-                                onChange={(e) => setPassword(e.target.value)}
-                                disabled={loading}
-                              />
-                              <button
-                                type="button"
-                                className="input-affix"
-                                aria-label={passwordVisible ? "Hide password" : "Show password"}
-                                onClick={() => setPasswordVisible((v) => !v)}
-                              >
-                                {passwordVisible ? <EyeOff size={16} strokeWidth={2} /> : <Eye size={16} strokeWidth={2} />}
-                              </button>
-                            </div>
-                            <button
-                              className="btn btn-primary"
-                              type="submit"
-                              disabled={loading || !password}
-                            >
-                              {loading ? (
-                                <Loader2 className="spinner" size={16} strokeWidth={2.2} />
-                              ) : (
-                                <Unlock size={16} strokeWidth={2} />
-                              )}
-                              {isText ? "Unlock" : "Unlock & download"}
-                            </button>
-                          </div>
-                        </form>
-                      )}
-
-                      {error && (
-                        <div className="alert alert-error" role="alert">
-                          <AlertCircle size={16} strokeWidth={2} />
-                          <span>{error}</span>
-                        </div>
-                      )}
-
-                      {isText ? (
-                        <>
-                          {loading && contentText === null && (
-                            <div className="loading-block" role="status">
-                              <Loader2 className="spinner" size={20} strokeWidth={2} />
-                              <span>Decrypting text…</span>
-                            </div>
-                          )}
-
-                          {contentText !== null && (
-                            <>
-                              <pre className="text-content">{contentText}</pre>
-                              <div className="share-actions">
-                                <button
-                                  className="btn btn-secondary"
-                                  type="button"
-                                  onClick={() => copyText(contentText)}
-                                >
-                                  {textCopied ? (
-                                    <Check size={16} strokeWidth={2.3} />
-                                  ) : (
-                                    <Copy size={16} strokeWidth={2} />
-                                  )}
-                                  {textCopied ? "Copied" : "Copy text"}
-                                </button>
-                                <button className="btn btn-quiet" type="button" onClick={downloadPlainText}>
-                                  <Download size={16} strokeWidth={2} />
-                                  Save as {meta.filename}
-                                </button>
-                              </div>
-                            </>
-                          )}
-
-                          {contentText === null && !loading && !meta.hasPassword && (
-                            <button
-                              className="btn btn-primary"
-                              type="button"
-                              onClick={() => runLoad("")}
-                            >
-                              <FileText size={16} strokeWidth={2} />
-                              Load text
-                            </button>
-                          )}
-                        </>
-                      ) : (
-                        <div className="share-actions">
-                          {(!meta.hasPassword || unlocked) && (
-                            <button
-                              className="btn btn-primary"
-                              type="button"
-                              disabled={loading || exhaustedNow}
-                              onClick={() => runLoad(password)}
-                            >
-                              {loading ? (
-                                <Loader2 className="spinner" size={16} strokeWidth={2.2} />
-                              ) : (
-                                <Download size={16} strokeWidth={2} />
-                              )}
-                              {loading
-                                ? "Preparing…"
-                                : exhaustedNow
-                                  ? "Download limit reached"
-                                  : downloaded
-                                    ? "Download again"
-                                    : meta.encrypted
-                                      ? "Decrypt & download"
-                                      : "Download file"}
-                            </button>
-                          )}
-                          {downloaded && !exhaustedNow && (
-                            <span className="inline-status">
-                              <Check size={14} strokeWidth={2.4} />
-                              Download started
-                            </span>
-                          )}
-                        </div>
-                      )}
-
-                      {meta.encrypted && !missingKey && (
-                        <div className="callout">
-                          <Lock size={16} strokeWidth={2} />
-                          <div>
-                            <strong>End-to-end encrypted.</strong>
-                            <span>
-                              Decryption happens on this device. The key stays in the link fragment and is never
-                              uploaded.
-                            </span>
-                          </div>
-                        </div>
-                      )}
-
-                      {exhaustedNow && (unlocked || contentText !== null || downloaded) && (
-                        <div className="callout callout-quiet">
-                          <Info size={16} strokeWidth={2} />
-                          <div>
-                            <strong>Final {isText ? "view" : "download"} used.</strong>
-                            <span>This link is now inactive; keep your copy safe.</span>
-                          </div>
-                        </div>
-                      )}
+                      <pre className="text-content">{contentText}</pre>
+                      <div className="share-actions">
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          type="button"
+                          onClick={() => copyText(contentText)}
+                        >
+                          {textCopied ? <Check /> : <Copy />}
+                          {textCopied ? "Copied" : "Copy text"}
+                        </button>
+                        <button className="btn btn-ghost btn-sm" type="button" onClick={downloadPlainText}>
+                          <Download /> Save as {meta.filename}
+                        </button>
+                        {meta.encrypted && (
+                          <span className="pill success">
+                            <Check /> Decrypted locally
+                          </span>
+                        )}
+                      </div>
                     </>
                   )}
+
+                  {contentText === null && !loading && !meta.hasPassword && (
+                    <div className="share-actions">
+                      <button className="btn btn-primary" type="button" disabled={loading} onClick={() => runLoad("")}>
+                        <RefreshCw /> Load text
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {!missingKey && !isText && (
+                <div className="share-actions">
+                  {(!meta.hasPassword || unlocked) && (
+                    <button
+                      className="btn btn-primary"
+                      type="button"
+                      disabled={loading || exhaustedNow}
+                      onClick={() => runLoad(password)}
+                    >
+                      {loading ? <Loader2 className="spinner" /> : <Download />}
+                      {loading
+                        ? "Preparing…"
+                        : exhaustedNow
+                          ? isText
+                            ? "View limit reached"
+                            : "Download limit reached"
+                          : downloaded
+                            ? "Download again"
+                            : meta.encrypted
+                              ? "Decrypt & download"
+                              : "Download file"}
+                    </button>
+                  )}
+                  {meta.encrypted && (
+                    <span className="pill success share-action-pill">
+                      <Lock /> Decrypted in your browser
+                    </span>
+                  )}
                 </div>
-              </article>
-            )}
+              )}
 
-            <p className="share-footer-link">
-              <Link href="/">
-                <FileIcon size={14} strokeWidth={2} />
-                Send your own file or note
-              </Link>
-            </p>
-          </div>
-        </div>
+              {meta.encrypted && !missingKey && (
+                <div className="alert alert-info">
+                  <Lock />
+                  <span>
+                    The decryption key stays in this browser and is never uploaded. Decryption happens on this device.
+                  </span>
+                </div>
+              )}
+
+              {exhaustedNow && (unlocked || contentText !== null || downloaded) && (
+                <div className="alert alert-info">
+                  <Info />
+                  <span>
+                    <strong>Final {isText ? "view" : "download"} used.</strong> This link is now inactive; keep your copy
+                    safe.
+                  </span>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        <p className="footer share-footer">
+          Want to send something yourself? <Link href="/">Open Drift</Link>
+        </p>
       </main>
-
-      <footer className="site-footer">
-        <div className="container footer-inner">
-          <span>Drift — open-source, self-hostable file transfer.</span>
-          <a href="https://github.com/buttercode101/drift-send" target="_blank" rel="noreferrer">
-            GitHub
-          </a>
-        </div>
-      </footer>
     </div>
   );
 }

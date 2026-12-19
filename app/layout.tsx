@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
-import "@fontsource-variable/instrument-sans";
+import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
-import "@fontsource/instrument-serif/400-italic.css";
 import "./globals.css";
 import { ToastProvider } from "@/components/ToastProvider";
 
@@ -10,32 +9,31 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: "Drift — encrypted file & text sharing",
+    default: "Drift — send anything, in seconds",
     template: "%s · Drift",
   },
   description:
-    "Send files and text with end-to-end encryption, passwords, download limits, and automatic expiry. No account, no tracking, no permanent copy.",
+    "Share files and text with optional end-to-end encryption, automatic expiry, and download limits. No account needed, no tracking.",
   applicationName: "Drift",
   openGraph: {
-    title: "Drift — encrypted file & text sharing",
+    title: "Drift — send anything, in seconds",
     description:
-      "End-to-end encrypted file and text sharing with automatic expiry. Self-hostable, open source, no account required.",
+      "End-to-end encrypted file and text sharing with automatic expiry. Self-hostable, open source, no sign-up.",
     type: "website",
     url: siteUrl,
-    siteName: "Drift",
   },
   twitter: {
     card: "summary",
-    title: "Drift — encrypted file & text sharing",
+    title: "Drift — send anything, in seconds",
     description:
-      "End-to-end encrypted file and text sharing with automatic expiry. Self-hostable, open source, no account required.",
+      "End-to-end encrypted file and text sharing with automatic expiry. Self-hostable, open source, no sign-up.",
   },
 };
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f6f4ef" },
-    { media: "(prefers-color-scheme: dark)", color: "#0d0d0e" },
+    { media: "(prefers-color-scheme: light)", color: "#f4f5fb" },
+    { media: "(prefers-color-scheme: dark)", color: "#080a12" },
   ],
   width: "device-width",
   initialScale: 1,
@@ -53,7 +51,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <a className="skip-link" href="#main">
           Skip to content
         </a>
-        <div className="backdrop" aria-hidden="true" />
+        <div className="backdrop" aria-hidden="true">
+          <div className="backdrop-grid" />
+        </div>
         <ToastProvider>{children}</ToastProvider>
       </body>
     </html>

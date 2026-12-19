@@ -22,8 +22,8 @@ export function ThemeToggle() {
       title="Toggle color theme"
       type="button"
     >
-      <Sun className="icon-sun" size={16} strokeWidth={1.9} />
-      <Moon className="icon-moon" size={16} strokeWidth={1.9} />
+      <Sun className="icon-sun" />
+      <Moon className="icon-moon" />
     </button>
   );
 }
