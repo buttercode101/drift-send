@@ -2,6 +2,8 @@
 
 A fast, private, self-hostable file and text sharing app — built as an even better version of [send.keven.fyi](https://send.keven.fyi).
 
+**Live:** https://drift-send.vercel.app · **Source:** https://github.com/buttercode101/drift-send
+
 ![Next.js](https://img.shields.io/badge/Next.js-15-black) ![Storage](https://img.shields.io/badge/Storage-Cloudflare%20R2-orange) ![License](https://img.shields.io/badge/license-MIT-blue)
 
 ## Features
